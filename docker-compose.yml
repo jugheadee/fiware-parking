@@ -1,0 +1,71 @@
+services:
+  mongo:
+    image: mongo:4.4
+    restart: always
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongo", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      retries: 5
+
+  orion:
+    image: fiware/orion
+    restart: always
+    depends_on:
+      - mongo
+    ports:
+      - "1026:1026"
+    command:
+      - -dbURI
+      - mongodb://mongo:27017/orion
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    restart: always
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+    ports:
+      - "1883:1883" # MQTT
+      - "9001:9001" # WebSocket (if you ever use it)
+
+  iot-agent-json:
+    image: fiware/iotagent-json
+    restart: always
+    depends_on:
+      - mongo
+      - orion
+      - mosquitto
+    ports:
+      - "4041:4041" # HTTP northbound (NGSI)
+      - "7896:7896" # MQTT northbound
+    environment:
+      # Context Broker connection
+      - IOTA_CB_HOST=orion
+      - IOTA_CB_PORT=1026
+      - IOTA_CB_NGSI_VERSION=v2
+      # Mongo registry
+      - IOTA_REGISTRY_TYPE=mongodb
+      - IOTA_MONGO_HOST=mongo
+      # MQTT transport
+      - IOTA_DEFAULT_TRANSPORT=MQTT
+      - IOTA_MQTT_HOST=mosquitto
+      - IOTA_MQTT_PORT=1883
+      # Agent settings
+      - IOTA_NORTH_PORT=4041
+      - IOTA_LOG_LEVEL=DEBUG
+      - IOTA_TIMESTAMP=true
+      - IOTA_AUTOCAST=true
+
+  wirecloud:
+    image: fiware/wirecloud
+    restart: always
+    depends_on:
+      - orion
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=True
+
+volumes:
+  mongo_data:
